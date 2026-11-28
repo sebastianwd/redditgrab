@@ -4,13 +4,18 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@ffmpeg/ffmpeg@0.12.15':
+    hash: 7ebb1adee459a65a6b0b4e33214b211b128813607d855e1606650835cdcc5454
+    path: patches/@ffmpeg__ffmpeg@0.12.15.patch
+
 importers:
 
   .:
     dependencies:
       '@ffmpeg/ffmpeg':
         specifier: ^0.12.15
-        version: 0.12.15
+        version: 0.12.15(patch_hash=7ebb1adee459a65a6b0b4e33214b211b128813607d855e1606650835cdcc5454)
       '@ffmpeg/util':
         specifier: ^0.12.2
         version: 0.12.2
@@ -3583,7 +3588,7 @@ snapshots:
   '@esbuild/win32-x64@0.25.9':
     optional: true
 
-  '@ffmpeg/ffmpeg@0.12.15':
+  '@ffmpeg/ffmpeg@0.12.15(patch_hash=7ebb1adee459a65a6b0b4e33214b211b128813607d855e1606650835cdcc5454)':
     dependencies:
       '@ffmpeg/types': 0.12.4
 

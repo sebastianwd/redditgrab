@@ -1,2 +1,5 @@
 onlyBuiltDependencies:
   - canvas
+
+patchedDependencies:
+  '@ffmpeg/ffmpeg@0.12.15': patches/@ffmpeg__ffmpeg@0.12.15.patch
