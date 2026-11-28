@@ -6,6 +6,7 @@ export interface FilenameData {
   filename: string;
   extension: string;
   title?: string;
+  user?: string;
 }
 
 /**
@@ -29,6 +30,7 @@ export function generateFilename(pattern: string, data: FilenameData): string {
       .replace(/{subreddit}/g, data.subreddit)
       .replace(/{timestamp}/g, data.timestamp)
       .replace(/{title}/g, safeTitle)
+      .replace(/{user}/g, sanitizeForFilename(data.user) || "unknown-user")
       .replace(/{filename}/g, data.filename) +
     "." +
     data.extension
