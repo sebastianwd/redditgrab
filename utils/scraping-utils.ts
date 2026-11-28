@@ -35,6 +35,19 @@ export const getDownloadUrlsFromContainer = async (
 
 export function getSubredditNameFromContainer(container: Element): string {
   try {
+    // shreddit-post exposes the subreddit as attributes. Reddit's markup for
+    // the subreddit link changes often (it broke and every download landed in
+    // "unknown"), so prefer the attributes and fall back to DOM/URL.
+    const post =
+      container.closest("shreddit-post") ??
+      container.querySelector("shreddit-post");
+    const attrName =
+      post?.getAttribute("subreddit-name") ||
+      post?.getAttribute("subreddit-prefixed-name");
+    if (attrName?.trim()) {
+      return attrName.trim().replace(/^r\//, "");
+    }
+
     const subredditAnchor = container.querySelector(
       'a[data-testid="subreddit-name"]',
     );
