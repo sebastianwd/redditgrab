@@ -33,7 +33,11 @@ export const getPostTitle = (post: Element): string => {
  * @returns The post author username or empty string if not found
  */
 export const getPostAuthor = (post: Element): string => {
-  // Use the same selector as post-identifier.ts for consistency
+  // shreddit-post exposes the author as an attribute; the DOM link below no
+  // longer matches on current Reddit markup.
+  const fromAttr = post.getAttribute("author")?.trim();
+  if (fromAttr) return fromAttr;
+
   const authorElement = post.querySelector('a[href*="/user/"]');
   const authorText = authorElement?.textContent?.trim() || "u/unknown-user";
 
