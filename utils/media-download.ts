@@ -3,6 +3,7 @@ import { logger } from "./logger";
 import { createBlobUrl } from "./blob-utils";
 import { DownloadImageOptions, DownloadVideoOptions } from "@/types";
 import { compact } from "es-toolkit";
+import { downloadAndRelease } from "./download-and-release";
 
 export const getRedGifsUrl = (mediaElement: Element): string | null => {
   let embed: Element | null = null;
@@ -201,7 +202,7 @@ export async function downloadGalleryImages(options: DownloadImageOptions) {
           filename: outputPath,
         };
       }
-      await browser.downloads.download({
+      await downloadAndRelease({
         url: dataUrl,
         filename: outputPath,
         saveAs: false,
@@ -281,7 +282,7 @@ export async function downloadVideo(options: DownloadVideoOptions) {
             filename: outputPath,
           };
         }
-        await browser.downloads.download({
+        await downloadAndRelease({
           url: dataUrl,
           filename: outputPath,
           saveAs: false,
@@ -297,7 +298,7 @@ export async function downloadVideo(options: DownloadVideoOptions) {
             filename: outputPath,
           };
         }
-        await browser.downloads.download({
+        await downloadAndRelease({
           url,
           filename: outputPath,
           saveAs: false,
@@ -310,7 +311,7 @@ export async function downloadVideo(options: DownloadVideoOptions) {
           filename: outputPath,
         };
       }
-      await browser.downloads.download({
+      await downloadAndRelease({
         url,
         filename: outputPath,
         saveAs: false,
