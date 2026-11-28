@@ -34,7 +34,10 @@ type RedditPostData = {
   url?: string;
   media?: RedditMedia;
   secure_media?: RedditMedia;
-  media_metadata?: Record<string, { s?: { u?: string; gif?: string } }>;
+  media_metadata?: Record<
+    string,
+    { status?: string; e?: string; m?: string; s?: { u?: string; gif?: string } }
+  >;
   gallery_data?: { items?: { media_id: string }[] };
 };
 
@@ -52,6 +55,60 @@ const extractRedgifsId = (
   const fromUrl = url?.match(/redgifs\.com\/(?:watch|ifr)\/([^/?#]+)/i);
   if (fromUrl) return fromUrl[1];
   return null;
+};
+
+/**
+ * Full-resolution gallery URLs in gallery order. Static images map to the
+ * i.redd.it original (`<media_id>.<ext>`); animated items use the source gif.
+ */
+const getGalleryUrlsFromPost = (post: RedditPostData): string[] => {
+  const items = post.gallery_data?.items ?? [];
+  const metadata = post.media_metadata ?? {};
+  return items
+    .map((item) => {
+      const meta = metadata[item.media_id];
+      if (!meta || (meta.status && meta.status !== "valid")) return undefined;
+      if (meta.e === "AnimatedImage") return meta.s?.gif || meta.s?.u;
+      const ext = meta.m?.split("/")[1]?.replace("jpeg", "jpg");
+      if (ext) return `https://i.redd.it/${item.media_id}.${ext}`;
+      return meta.s?.u;
+    })
+    .filter((u): u is string => Boolean(u))
+    .map((u) => u.replace(/&amp;/g, "&"));
+};
+
+const fetchPostData = async (
+  thingId: string,
+): Promise<RedditPostData | undefined> => {
+  const id = thingId.replace(/^t3_/, "");
+  try {
+    const res = await fetch(
+      `https://www.reddit.com/comments/${id}/.json?raw_json=1`,
+      { credentials: "include" },
+    );
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!res.ok || !contentType.includes("json")) {
+      logger.warn(
+        `Post JSON unavailable for ${id} (status ${res.status}, ${contentType})`,
+      );
+      return undefined;
+    }
+    const json = await res.json();
+    return json?.[0]?.data?.children?.[0]?.data;
+  } catch (error) {
+    logger.warn(`Failed to fetch post JSON for ${id}`, error);
+    return undefined;
+  }
+};
+
+/**
+ * Full-res gallery image URLs for a post, from the post JSON. The DOM carousel
+ * only has lazily loaded preview sizes (often missing slides), so this is the
+ * preferred source. Returns [] on failure so callers can fall back to the DOM.
+ */
+export const fetchGalleryUrls = async (thingId: string): Promise<string[]> => {
+  const post = await fetchPostData(thingId);
+  return post ? getGalleryUrlsFromPost(post) : [];
 };
 
 const extractMediaUrls = async (
@@ -91,15 +148,8 @@ const extractMediaUrls = async (
     return { type: "single-image", urls: [post.url] };
   }
 
-  // Gallery fallback (the DOM carousel normally covers this).
-  if (post.is_gallery && post.media_metadata && post.gallery_data?.items) {
-    const urls = post.gallery_data.items
-      .map((item) => {
-        const meta = post.media_metadata?.[item.media_id]?.s;
-        return meta?.u || meta?.gif;
-      })
-      .filter((u): u is string => Boolean(u))
-      .map((u) => u.replace(/&amp;/g, "&"));
+  if (post.is_gallery) {
+    const urls = getGalleryUrlsFromPost(post);
     if (urls.length > 0) return { type: "multiple-images", urls };
   }
 
@@ -114,27 +164,7 @@ export const fetchPostMedia = async (
   thingId: string,
 ): Promise<PostApiMedia | null> => {
   const id = thingId.replace(/^t3_/, "");
-
-  let post: RedditPostData | undefined;
-  try {
-    const res = await fetch(
-      `https://www.reddit.com/comments/${id}/.json?raw_json=1`,
-      { credentials: "include" },
-    );
-    const contentType = res.headers.get("content-type") ?? "";
-    if (!res.ok || !contentType.includes("json")) {
-      logger.warn(
-        `Post JSON unavailable for ${id} (status ${res.status}, ${contentType})`,
-      );
-      return null;
-    }
-    const json = await res.json();
-    post = json?.[0]?.data?.children?.[0]?.data;
-  } catch (error) {
-    logger.warn(`Failed to fetch post JSON for ${id}`, error);
-    return null;
-  }
-
+  const post = await fetchPostData(thingId);
   if (!post) return null;
 
   let media: { type: MediaContentType; urls: string[] } | null;
