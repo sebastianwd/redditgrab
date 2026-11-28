@@ -4,6 +4,7 @@ import {
   isBackgroundMessage,
 } from "@/types";
 import { OFFSCREEN_DOCUMENT_PATH } from "@/utils/constants";
+import { waitForDownload } from "@/utils/download-and-release";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -28,6 +29,34 @@ async function hasOffscreenDocument() {
   }
 }
 
+// Downloads whose blob: URLs live in the offscreen document. Blobs there are
+// never revoked individually, so once nothing is in flight we close the
+// document, which frees every blob (and any ffmpeg instance) at once.
+let activeOffscreenDownloads = 0;
+
+function trackOffscreenDownloads(downloadIds: number[]) {
+  activeOffscreenDownloads += downloadIds.length;
+  for (const id of downloadIds) {
+    waitForDownload(id).then(() => {
+      activeOffscreenDownloads -= 1;
+      void closeOffscreenIfIdle();
+    });
+  }
+}
+
+async function closeOffscreenIfIdle() {
+  if (activeOffscreenDownloads > 0 || pendingDownloads.size > 0) return;
+  try {
+    const exists = await hasOffscreenDocument();
+    // Re-check: a new download may have started while we were awaiting.
+    if (exists && activeOffscreenDownloads === 0 && pendingDownloads.size === 0) {
+      await browser.offscreen.closeDocument();
+    }
+  } catch (error) {
+    console.warn("Failed to close offscreen document", error);
+  }
+}
+
 export async function createOffscreenDocument() {
   if (await hasOffscreenDocument()) {
     return;
@@ -46,12 +75,13 @@ export const offscreenDownloadVideo = async (
   if (!browser.offscreen) {
     return;
   }
-  await createOffscreenDocument();
-
+  // Register before creating the document so closeOffscreenIfIdle sees it.
   const downloadId = crypto.randomUUID();
   const downloadComplete = new Promise<void>((resolve, reject) => {
     pendingDownloads.set(downloadId, { resolve, reject });
   });
+
+  await createOffscreenDocument();
 
   await browser.runtime.sendMessage({
     type: OFFSCREEN_KEYS.DOWNLOAD_VIDEO,
@@ -70,12 +100,13 @@ export const offscreenDownloadGalleryImages = async (
     return;
   }
 
-  await createOffscreenDocument();
-
+  // Register before creating the document so closeOffscreenIfIdle sees it.
   const downloadId = crypto.randomUUID();
   const downloadComplete = new Promise<void>((resolve, reject) => {
     pendingDownloads.set(downloadId, { resolve, reject });
   });
+
+  await createOffscreenDocument();
 
   await browser.runtime.sendMessage({
     type: OFFSCREEN_KEYS.DOWNLOAD_IMAGE,
@@ -101,11 +132,12 @@ export async function handleOffscreenMessages(message: any) {
         if (!video?.url) {
           throw new Error(video?.error || "No video file produced");
         }
-        await browser.downloads.download({
+        const id = await browser.downloads.download({
           url: video.url,
           filename: video.filename,
           saveAs: false,
         });
+        trackOffscreenDownloads([id]);
         break;
       }
       case OFFSCREEN_KEYS.DOWNLOAD_IMAGE: {
@@ -115,7 +147,7 @@ export async function handleOffscreenMessages(message: any) {
         if (!Array.isArray(items)) {
           throw new Error(items?.error || "No image files produced");
         }
-        await Promise.all(
+        const ids = await Promise.all(
           items.map((item) =>
             browser.downloads.download({
               url: item.url,
@@ -124,6 +156,7 @@ export async function handleOffscreenMessages(message: any) {
             })
           )
         );
+        trackOffscreenDownloads(ids);
         break;
       }
       default:
