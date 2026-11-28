@@ -2,6 +2,11 @@ import "~/assets/tailwind.css";
 import ReactDOM from "react-dom/client";
 import type { MediaContentType } from "~/types";
 import DownloadButton from "@/components/download-button";
+import CommentDownloadButton from "@/components/comment-download-button";
+import {
+  getCommentActionRow,
+  getCommentMediaUrls,
+} from "@/utils/comment-media";
 import { onMessage } from "webext-bridge/content-script";
 import { Selectors } from "@/utils/constants";
 import {
@@ -488,7 +493,44 @@ export default defineContentScript({
       logger.log(`Attached buttons to ${elements.length} elements`);
     };
 
+    // Comments with embedded images/GIFs get their own button in the action row.
+    const attachCommentButtons = async () => {
+      const comments = document.querySelectorAll("shreddit-comment");
+
+      await Promise.all(
+        Array.from(comments).map(async (comment) => {
+          if (mountedUIs.has(comment)) return;
+          if (getCommentMediaUrls(comment).length === 0) return;
+
+          const actionRow = getCommentActionRow(comment);
+          if (!actionRow) return;
+
+          const ui = await createShadowRootUi(ctx, {
+            name: "media-downloader-comment-button",
+            position: "inline",
+            anchor: actionRow,
+            append: "after",
+            onMount: (container) => {
+              const app = document.createElement("div");
+              container.className = cn("w-fit bg-transparent py-1");
+              container.append(app);
+              const root = ReactDOM.createRoot(app);
+              root.render(<CommentDownloadButton comment={comment} />);
+              return root;
+            },
+            onRemove: (root) => {
+              root?.unmount();
+            },
+          });
+
+          ui.mount();
+          mountedUIs.add(comment);
+        }),
+      );
+    };
+
     await attachButtons();
+    await attachCommentButtons();
     await refreshDownloadedMarkers();
 
     // Re-apply downloaded markers live as downloads complete (mass or single)
@@ -506,6 +548,7 @@ export default defineContentScript({
       scrollTimeout = setTimeout(async () => {
         logger.log("Scroll detected, reattaching buttons...");
         await attachButtons();
+        await attachCommentButtons();
         await refreshDownloadedMarkers();
       }, 150);
     };
