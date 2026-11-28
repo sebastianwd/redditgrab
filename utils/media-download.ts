@@ -563,7 +563,11 @@ type RedditPackagedMedia = {
 };
 
 export const getHighestQualityHLS = async (m3u8Url: string) => {
-  const playlist = await fetch(m3u8Url).then((r) => r.text());
+  const response = await fetch(m3u8Url);
+  if (!response.ok) {
+    throw new Error(`HLS playlist unavailable: ${response.status}`);
+  }
+  const playlist = await response.text();
 
   const lines = playlist.split("\n");
   let bestVideo: { resolution: number; url: string | null } = {
@@ -607,6 +611,9 @@ export const getHighestQualityHLS = async (m3u8Url: string) => {
       }
     }
   }
+  if (!bestVideo.url) {
+    throw new Error("HLS playlist had no video stream");
+  }
   return [bestVideo.url, bestAudio.url].join(",");
 };
 
@@ -625,9 +632,13 @@ export async function getVideoUrl(mediaElement: Element) {
       const url = await getRedGifsHLSVideoUrl(sourceUrl);
       return url;
     } else {
-      // Reddit HLS
-      const url = await getHighestQualityHLS(sourceUrl);
-      return url;
+      // Reddit HLS. Reddit now often answers the playlist with 403, so fall
+      // back to the packaged MP4s (video + audio, no ffmpeg needed).
+      try {
+        return await getHighestQualityHLS(sourceUrl);
+      } catch (error) {
+        logger.warn("Reddit HLS failed, falling back to packaged MP4", error);
+      }
     }
   }
 
@@ -648,10 +659,14 @@ export async function getVideoUrl(mediaElement: Element) {
     return;
   }
 
-  // Pick the largest resolution (by width)
-  const best = mp4s.reduce((a, b) =>
-    b.source.dimensions.width > a.source.dimensions.width ? b : a,
-  );
+  // Pick the largest resolution; on ties prefer h264 over vp9 (plays everywhere).
+  const isVp9 = (m: (typeof mp4s)[number]) => m.source.url.includes("-vp9-");
+  const best = mp4s.reduce((a, b) => {
+    const ah = a.source.dimensions.height;
+    const bh = b.source.dimensions.height;
+    if (bh !== ah) return bh > ah ? b : a;
+    return isVp9(a) && !isVp9(b) ? b : a;
+  });
 
   return best.source.url;
 }
