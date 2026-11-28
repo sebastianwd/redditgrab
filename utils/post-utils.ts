@@ -66,13 +66,13 @@ export const getPostDate = (post: Element): string => {
  * @returns The raw datetime string or empty string if not found
  */
 export const getPostDatetime = (post: Element): string => {
-  const timeElement = post.querySelector("time[datetime]");
-  if (!timeElement) {
-    return "";
+  const fromAttr = post.getAttribute("created-timestamp");
+  if (fromAttr) {
+    return fromAttr;
   }
 
-  const datetime = timeElement.getAttribute("datetime");
-  return datetime || "";
+  const timeElement = post.querySelector("time[datetime]");
+  return timeElement?.getAttribute("datetime") || "";
 };
 
 /**
