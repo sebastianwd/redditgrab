@@ -3,6 +3,7 @@ import { logger } from "./logger";
 import { createBlobUrl } from "./blob-utils";
 import { DownloadImageOptions, DownloadVideoOptions } from "@/types";
 import { compact } from "es-toolkit";
+import { fetchGalleryUrls } from "./reddit-post-api";
 
 export const getRedGifsUrl = (mediaElement: Element): string | null => {
   let embed: Element | null = null;
@@ -66,11 +67,33 @@ function getBestUrlFromLazySrcset(srcset: string | null): string | null {
   return bestUrl;
 }
 
-export async function getGalleryImageUrls(mediaElement: Element) {
+export async function getGalleryImageUrls(
+  mediaElement: Element,
+  thingId?: string,
+) {
   logger.log("scraping gallery images for", mediaElement);
 
   if (!mediaElement) {
     throw new Error("Media element not found");
+  }
+
+  // Prefer the post JSON: full-resolution originals, every slide, in order.
+  // The carousel DOM only holds lazily loaded previews (and may be missing
+  // slides that haven't rendered yet).
+  const postId =
+    thingId ||
+    (
+      mediaElement.closest("shreddit-post") ??
+      mediaElement.querySelector("shreddit-post")
+    )?.getAttribute("id") ||
+    mediaElement
+      .querySelector("gallery-carousel[post-id]")
+      ?.getAttribute("post-id") ||
+    undefined;
+  if (postId?.startsWith("t3_")) {
+    const apiUrls = await fetchGalleryUrls(postId);
+    if (apiUrls.length > 0) return apiUrls;
+    logger.warn(`Gallery API returned no images for ${postId}, using DOM`);
   }
 
   const liElements = mediaElement.querySelectorAll<HTMLLIElement>(

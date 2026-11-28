@@ -175,7 +175,7 @@ export const extractSearchResultMedia = async (
   try {
     const carousel = root.querySelector("gallery-carousel");
     if (carousel) {
-      const urls = await getGalleryImageUrls(root);
+      const urls = await getGalleryImageUrls(root, thingId);
       if (urls.length === 0) {
         logger.warn(`Gallery ${thingId} had no extractable images, skipping`);
         return null;
