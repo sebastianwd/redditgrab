@@ -99,26 +99,65 @@ export async function getGalleryImageUrls(mediaElement: Element) {
   return urls;
 }
 
-async function getRemoteFile(url: string) {
-  const response = await fetch(url, { mode: "no-cors" });
-  const contentType = response.headers.get("content-type");
+const EXTENSION_BY_MIME: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/avif": "avif",
+  "video/mp4": "mp4",
+};
 
-  let extension = "jpg";
-  if (contentType) {
-    if (contentType.includes("png")) extension = "png";
-    if (contentType.includes("gif")) extension = "gif";
-    if (contentType.includes("mp4")) extension = "mp4";
+async function getRemoteFile(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status}`);
+  }
+  const contentType = (response.headers.get("content-type") ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+
+  if (contentType.startsWith("text/html")) {
+    throw new Error(`Expected media but got HTML for ${url}`);
   }
 
-  // fallback: try to parse extension from URL
-  const urlPath = new URL(url).pathname;
-  const match = urlPath.match(/\.([a-z0-9]+)(?:$|\?)/i);
-  if (match) extension = match[1].toLowerCase();
+  // Prefer the real MIME type: Reddit serves webp behind .jpg/.png URLs
+  // (auto=webp), so the URL extension alone is unreliable.
+  let extension = EXTENSION_BY_MIME[contentType];
+  if (!extension) {
+    const match = new URL(url).pathname.match(/\.([a-z0-9]+)$/i);
+    extension = match ? match[1].toLowerCase() : "jpg";
+  }
 
-  return {
-    extension,
-    blob: await response.blob(),
-  };
+  let blob = await response.blob();
+
+  // webp/avif break in some setups (Firefox downloads, image viewers), so
+  // re-encode to PNG. Lossless; falls back to the original if decoding fails.
+  if (extension === "webp" || extension === "avif") {
+    try {
+      blob = await convertToPng(blob);
+      extension = "png";
+    } catch (error) {
+      logger.warn(`Could not convert ${extension} to png, keeping original`, error);
+    }
+  }
+
+  return { extension, blob };
+}
+
+async function convertToPng(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("No 2d context");
+    ctx.drawImage(bitmap, 0, 0);
+    return await canvas.convertToBlob({ type: "image/png" });
+  } finally {
+    bitmap.close();
+  }
 }
 
 export async function downloadGalleryImages(options: DownloadImageOptions) {
@@ -150,7 +189,15 @@ export async function downloadGalleryImages(options: DownloadImageOptions) {
 
   const results = await Promise.all(
     urls.map(async (url, index) => {
-      let { extension, blob } = await getRemoteFile(url);
+      // One failed image must not abort the rest of the gallery.
+      let file: Awaited<ReturnType<typeof getRemoteFile>>;
+      try {
+        file = await getRemoteFile(url);
+      } catch (error) {
+        logger.error(`Failed to fetch gallery image ${index + 1}:`, error);
+        return null;
+      }
+      let { extension, blob } = file;
 
       // Apply text overlay if enabled and we have a title
       if (addTitleToImages && postTitle && extension !== "gif") {
