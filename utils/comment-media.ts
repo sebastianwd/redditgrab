@@ -5,9 +5,19 @@
 
 const REDDIT_MEDIA_HOST = /(^|\.)redd\.it$/;
 
-/** The comment's own body, excluding nested replies. */
+/** First descendant matching `selector` that belongs to this comment, not a reply. */
+const ownDescendant = (comment: Element, selector: string): Element | null =>
+  Array.from(comment.querySelectorAll(selector)).find(
+    (el) => el.closest("shreddit-comment") === comment,
+  ) ?? null;
+
+/** The comment's own body (nested inside <details>), excluding replies. */
 export const getCommentBody = (comment: Element): Element | null =>
-  comment.querySelector(':scope > [slot="comment"]');
+  ownDescendant(comment, '[slot="comment"]');
+
+/** The comment's own action row (upvote/reply/share). */
+export const getCommentActionRow = (comment: Element): Element | null =>
+  ownDescendant(comment, "shreddit-comment-action-row");
 
 /**
  * Turn a preview.redd.it URL into its i.redd.it original. Preview paths are

@@ -3,7 +3,10 @@ import ReactDOM from "react-dom/client";
 import type { MediaContentType } from "~/types";
 import DownloadButton from "@/components/download-button";
 import CommentDownloadButton from "@/components/comment-download-button";
-import { getCommentMediaUrls } from "@/utils/comment-media";
+import {
+  getCommentActionRow,
+  getCommentMediaUrls,
+} from "@/utils/comment-media";
 import { onMessage } from "webext-bridge/content-script";
 import { Selectors } from "@/utils/constants";
 import {
@@ -499,9 +502,7 @@ export default defineContentScript({
           if (mountedUIs.has(comment)) return;
           if (getCommentMediaUrls(comment).length === 0) return;
 
-          const actionRow = comment.querySelector(
-            ':scope > shreddit-comment-action-row, :scope > [slot="actionRow"]',
-          );
+          const actionRow = getCommentActionRow(comment);
           if (!actionRow) return;
 
           const ui = await createShadowRootUi(ctx, {
