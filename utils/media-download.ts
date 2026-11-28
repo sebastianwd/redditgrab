@@ -67,6 +67,32 @@ function getBestUrlFromLazySrcset(srcset: string | null): string | null {
   return bestUrl;
 }
 
+/**
+ * Map a preview.redd.it URL to its i.redd.it original. Previews are resized
+ * (and sometimes cropped) copies named `<id>.<ext>` or `<slug>-v0-<id>.<ext>`;
+ * the original lives at `https://i.redd.it/<id>.<ext>`.
+ */
+export function toOriginalRedditImageUrl(raw: string): string {
+  try {
+    const url = new URL(raw);
+    if (url.hostname !== "preview.redd.it") return raw;
+    const file = url.pathname.split("/").pop() ?? "";
+    const id = file.includes("-v0-") ? file.split("-v0-").pop()! : file;
+    if (!/^[a-z0-9]+\.[a-z0-9]+$/i.test(id)) return raw;
+    return `https://i.redd.it/${id}`;
+  } catch {
+    return raw;
+  }
+}
+
+const getPostThingId = (mediaElement: Element): string | undefined =>
+  (
+    mediaElement.closest("shreddit-post") ??
+    mediaElement.querySelector("shreddit-post")
+  )?.getAttribute("id") ||
+  mediaElement.querySelector("gallery-carousel[post-id]")?.getAttribute("post-id") ||
+  undefined;
+
 export async function getGalleryImageUrls(
   mediaElement: Element,
   thingId?: string,
@@ -75,25 +101,6 @@ export async function getGalleryImageUrls(
 
   if (!mediaElement) {
     throw new Error("Media element not found");
-  }
-
-  // Prefer the post JSON: full-resolution originals, every slide, in order.
-  // The carousel DOM only holds lazily loaded previews (and may be missing
-  // slides that haven't rendered yet).
-  const postId =
-    thingId ||
-    (
-      mediaElement.closest("shreddit-post") ??
-      mediaElement.querySelector("shreddit-post")
-    )?.getAttribute("id") ||
-    mediaElement
-      .querySelector("gallery-carousel[post-id]")
-      ?.getAttribute("post-id") ||
-    undefined;
-  if (postId?.startsWith("t3_")) {
-    const apiUrls = await fetchGalleryUrls(postId);
-    if (apiUrls.length > 0) return apiUrls;
-    logger.warn(`Gallery API returned no images for ${postId}, using DOM`);
   }
 
   const liElements = mediaElement.querySelectorAll<HTMLLIElement>(
@@ -115,9 +122,20 @@ export async function getGalleryImageUrls(
       img.src ||
       img.getAttribute("data-lazy-src");
     if (url) {
-      urls.push(url);
+      // Carousel images are resized/cropped previews; use the original.
+      urls.push(toOriginalRedditImageUrl(url));
     }
   });
+
+  // Some slides may not have rendered an <img> yet. Try the post JSON for the
+  // complete list (works when Reddit allows it; logged-out it is often 403).
+  if (urls.length < liElements.length || urls.length === 0) {
+    const postId = thingId || getPostThingId(mediaElement);
+    if (postId?.startsWith("t3_")) {
+      const apiUrls = await fetchGalleryUrls(postId);
+      if (apiUrls.length > urls.length) return apiUrls;
+    }
+  }
 
   return urls;
 }
