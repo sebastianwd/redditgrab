@@ -1,0 +1,26 @@
+diff --git a/dist/esm/const.js b/dist/esm/const.js
+index 9ee05d8797ada8921b339f1e67539da0dcc9e732..e2ceda1f1c7a4761a7a6c3ddd2460e0da2228822 100644
+--- a/dist/esm/const.js
++++ b/dist/esm/const.js
+@@ -1,7 +1,7 @@
+ export const MIME_TYPE_JAVASCRIPT = "text/javascript";
+ export const MIME_TYPE_WASM = "application/wasm";
+ export const CORE_VERSION = "0.12.9";
+-export const CORE_URL = `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/umd/ffmpeg-core.js`;
++export const CORE_URL = `/ffmpeg/ffmpeg-core.js`;
+ export var FFMessageType;
+ (function (FFMessageType) {
+     FFMessageType["LOAD"] = "LOAD";
+diff --git a/dist/esm/types.d.ts b/dist/esm/types.d.ts
+index 8b0eda36958388cd85ef6288044963e8fa72dcf6..c4a4cd0c121976254e326f49bbff0a0e24c56293 100644
+--- a/dist/esm/types.d.ts
++++ b/dist/esm/types.d.ts
+@@ -6,7 +6,7 @@ export interface FFMessageLoadConfig {
+     /**
+      * `ffmpeg-core.js` URL.
+      *
+-     * @defaultValue `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/umd/ffmpeg-core.js`;
++     * @defaultValue `/ffmpeg/ffmpeg-core.js`;
+      */
+     coreURL?: string;
+     /**
