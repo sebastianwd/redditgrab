@@ -67,7 +67,7 @@ const extractMediaUrls = async (
     if (id) {
       return {
         type: "video",
-        urls: [`https://api.redgifs.com/v2/gifs/${id}/hd.m3u8`],
+        urls: [`https://api.redgifs.com/v2/gifs/${id.toLowerCase()}/hd.m3u8`],
       };
     }
     logger.warn("RedGIFs post without resolvable id, skipping");

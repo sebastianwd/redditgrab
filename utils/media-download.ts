@@ -25,7 +25,8 @@ export const getRedGifsUrl = (mediaElement: Element): string | null => {
     /src="([^"]*redgifs\.com\/ifr\/([^"?]+))/,
   );
   if (iframeMatch && iframeMatch[2]) {
-    const redgifsId = iframeMatch[2];
+    // The API only accepts lowercase ids
+    const redgifsId = iframeMatch[2].toLowerCase();
     // Convert to direct m3u8 stream URL
     return `https://api.redgifs.com/v2/gifs/${redgifsId}/hd.m3u8`;
   }
@@ -324,15 +325,53 @@ export async function downloadVideo(options: DownloadVideoOptions) {
   }
 }
 
+// Fallback for clips without a playlist: the metadata lists their MP4
+async function getRedGifsMp4Url(m3u8Url: string): Promise<string> {
+  const fetchOk = async (url: string, init?: RequestInit) => {
+    const response = await fetch(url, init);
+    if (!response.ok) {
+      throw new Error(`RedGIFs request failed: ${response.status} ${url}`);
+    }
+    return response;
+  };
+
+  const auth = await fetchOk("https://api.redgifs.com/v2/auth/temporary");
+  const { token } = await auth.json();
+
+  const info = await fetchOk(m3u8Url.replace("/hd.m3u8", ""), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const { gif } = await info.json();
+  const mp4Url = gif?.urls?.hd || gif?.urls?.sd;
+  if (!mp4Url) {
+    throw new Error(`No RedGIFs video found for ${m3u8Url}`);
+  }
+
+  const video = await (await fetchOk(mp4Url)).blob();
+  // RedGIFs also hosts images, don't save those as .mp4
+  if (!video.type.startsWith("video/")) {
+    throw new Error(`RedGIFs returned ${video.type} for ${m3u8Url}`);
+  }
+  return createBlobUrl(video);
+}
+
 export async function getRedGifsHLSVideoUrl(m3u8Url: string): Promise<string> {
   logger.log("Processing RedGIFs HLS with manual segment download:", m3u8Url);
+
+  const response = await fetch(m3u8Url);
+  // Many clips have no playlist, only a plain MP4
+  if (response.status === 404) {
+    return getRedGifsMp4Url(m3u8Url);
+  }
+  if (!response.ok) {
+    throw new Error(`RedGIFs playlist unavailable: ${response.status}`);
+  }
 
   const ffmpeg = await createFFmpeg();
 
   try {
 
-    // Download and parse the m3u8 playlist
-    const response = await fetch(m3u8Url);
+    // Parse the m3u8 playlist
     const playlistContent = await response.text();
 
     logger.log("playlistContent", playlistContent);
