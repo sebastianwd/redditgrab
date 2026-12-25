@@ -43,6 +43,8 @@ https://github.com/user-attachments/assets/4295d7c0-3b2f-450c-9ec5-53dab86b150d
 2. Configure download settings
 3. Click "Start Mass Download"
 
+Both also work on user pages, such as `reddit.com/user/<name>/` and its Posts tab.
+
 ### Settings
 
 - **Download Folder**: Where files are saved (supports `{subreddit}`, `{date}`, `{user}`, `{title}`)
