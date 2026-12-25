@@ -30,7 +30,7 @@ const COMMENTS_ID_RE = /\/comments\/([a-z0-9]+)/i;
 
 /** True when the current page is a Reddit search results page. */
 export const isSearchResultsPage = (): boolean => {
-  if (window.location.pathname.includes("/search")) return true;
+  if (/\/search(\/|$)/.test(window.location.pathname)) return true;
   return document.querySelector(RESULT_ROOT_SELECTOR) !== null;
 };
 

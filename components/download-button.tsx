@@ -13,14 +13,18 @@ import { markPostAsVisited } from "@/utils/mark-visited";
 import { sendMessage } from "webext-bridge/content-script";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@iconify/react";
+import { fetchPostMedia } from "@/utils/reddit-post-api";
 import { getPostTitle, processFolderDestination } from "@/utils/post-utils";
 
 const DownloadButton = ({
   mediaContainer,
   mediaContentType,
+  apiPostId,
 }: {
   mediaContainer: Element;
   mediaContentType: MediaContentType;
+  /** Set when the page only shows a thumbnail: media comes from the post JSON. */
+  apiPostId?: string;
 }) => {
   const [isDownloading, setIsDownloading] = useState(false);
 
@@ -32,10 +36,13 @@ const DownloadButton = ({
     setIsDownloading(true);
 
     try {
-      const urls = await getDownloadUrlsFromContainer(
-        mediaContainer,
-        mediaContentType,
-      );
+      const apiMedia = apiPostId ? await fetchPostMedia(apiPostId) : null;
+      if (apiPostId && !apiMedia) {
+        throw new Error(`No downloadable media found for ${apiPostId}`);
+      }
+      const urls =
+        apiMedia?.urls ??
+        (await getDownloadUrlsFromContainer(mediaContainer, mediaContentType));
 
       // Get the latest settings from storage
       const latestFolderConfig = await folderDestinationStorage.getValue();
@@ -49,7 +56,10 @@ const DownloadButton = ({
         postElement || mediaContainer,
       );
       // Get post title if needed
-      const postTitle = postElement ? getPostTitle(postElement) : undefined;
+      const postTitle =
+        (postElement && getPostTitle(postElement)) ||
+        apiMedia?.postTitle ||
+        undefined;
 
       const finalFolderDestination = processFolderDestination(
         latestFolderConfig,
@@ -65,7 +75,7 @@ const DownloadButton = ({
         "DOWNLOAD_REQUEST",
         {
           timestamp: Date.now(),
-          mediaContentType,
+          mediaContentType: apiMedia?.type ?? mediaContentType,
           urls,
           folderDestination: finalFolderDestination,
           subredditName,

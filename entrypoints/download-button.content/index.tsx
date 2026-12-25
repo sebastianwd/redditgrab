@@ -30,6 +30,8 @@ import {
   findSearchRowByThingId,
   extractSearchResultMedia,
 } from "@/utils/search-scraping";
+import { fetchPostMedia } from "@/utils/reddit-post-api";
+import { getThumbnailMediaType } from "@/utils/user-page";
 
 const scrollToLoadMore = (scrollUp: boolean) => {
   if (scrollUp) {
@@ -401,6 +403,7 @@ export default defineContentScript({
     ): {
       type: MediaContentType;
       element: Element;
+      apiPostId?: string;
     } | null => {
       const hasVideo = findVideoPlayer(element);
 
@@ -433,6 +436,12 @@ export default defineContentScript({
         };
       }
 
+      // Only a thumbnail in the page: the media comes from the post JSON.
+      const thumbnailType = getThumbnailMediaType(element);
+      if (thumbnailType && element.id) {
+        return { type: thumbnailType, element, apiPostId: element.id };
+      }
+
       return null;
     };
 
@@ -446,6 +455,9 @@ export default defineContentScript({
           const mediaContainer = getMediaContainer(element);
 
           if (!mediaContainer) return;
+
+          // Before the await, so an overlapping run can't add a second button.
+          mountedUIs.add(element);
 
           const ui = await createShadowRootUi(ctx, {
             name: "media-downloader-button",
@@ -471,6 +483,7 @@ export default defineContentScript({
                 <DownloadButton
                   mediaContainer={mediaContainer.element}
                   mediaContentType={mediaContainer.type}
+                  apiPostId={mediaContainer.apiPostId}
                 />,
               );
               return root;
@@ -481,7 +494,6 @@ export default defineContentScript({
           });
 
           ui.mount();
-          mountedUIs.add(element);
         }),
       );
 
@@ -501,7 +513,7 @@ export default defineContentScript({
     });
 
     let scrollTimeout: NodeJS.Timeout;
-    const handleScroll = () => {
+    const scheduleAttach = () => {
       clearTimeout(scrollTimeout);
       scrollTimeout = setTimeout(async () => {
         logger.log("Scroll detected, reattaching buttons...");
@@ -510,7 +522,23 @@ export default defineContentScript({
       }, 150);
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("scroll", scheduleAttach, { passive: true });
+
+    // Posts also arrive without a scroll: when Reddit navigates in place (e.g.
+    // feed -> user page), or loads a page too short to scroll.
+    const postObserver = new MutationObserver((mutations) => {
+      const postsAdded = mutations.some((mutation) =>
+        Array.from(mutation.addedNodes).some(
+          (node) =>
+            node instanceof Element &&
+            (node.matches("shreddit-post") ||
+              node.querySelector("shreddit-post")),
+        ),
+      );
+      if (postsAdded) scheduleAttach();
+    });
+    postObserver.observe(document.body, { childList: true, subtree: true });
+    ctx.onInvalidated(() => postObserver.disconnect());
 
     onMessage("GET_CURRENT_POST_ID", async () => {
       const posts = Array.from(document.querySelectorAll("shreddit-post"));
@@ -628,6 +656,21 @@ export default defineContentScript({
               if (!isPostInDateRange(post, startDate, endDate)) {
                 logger.log(`Skipping post outside date range: ${uniqueId}`);
                 return null;
+              }
+
+              const { apiPostId } = mediaContainer;
+              if (apiPostId) {
+                if (unsupportedThingIds.has(apiPostId)) return null;
+
+                const media = await fetchPostMedia(apiPostId);
+                if (!media) {
+                  // Don't re-fetch it on the next scan cycle.
+                  unsupportedThingIds.add(apiPostId);
+                  return null;
+                }
+
+                mediaCount++;
+                return { ...media, mediaPostId: uniqueId };
               }
 
               const subredditName = getSubredditNameFromContainer(
